@@ -9,7 +9,7 @@ Usage:
     [--original-name][--original-metadata][--no-original][--only-original]
     [--name-format <format>][--strict-playlist][--playlist-name-format <format>]
     [--client-id <id>][--auth-token <token>][--overwrite][--no-playlist][--opus]
-    [--add-description][--yt-dlp-args <argstring>]
+    [--add-description][--yt-dlp-args <argstring>][--reverse]
 
     scdl -h | --help
     scdl --version
@@ -64,6 +64,7 @@ Options:
                                     to stdout
     --playlist-name-format [format] Specify the downloaded file name format, if it is being
                                     downloaded as part of a playlist
+    --reverse                       Reverse playlist/likes order (oldest first, newest last)
     --client-id [id]                Specify the client_id to use
     --auth-token [token]            Specify the auth token to use
     --overwrite                     Overwrite file if it already exists
@@ -86,6 +87,7 @@ import shlex
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
+from yt_dlp.postprocessor.common import PostProcessor
 
 from docopt import docopt
 from soundcloud import (
@@ -381,6 +383,24 @@ def _build_ytdl_format_specifier(scdl_args: SCDLArgs) -> str:
         fmt += "[format_id*=mp3]"
     return fmt
 
+class InvertTrackNumberPP(PostProcessor):
+       """Inverts playlist track numbers for reversed playlists"""
+       
+       def __init__(self, downloader=None):
+           super().__init__(downloader)
+       
+       def run(self, info):
+           if 'playlist_count' in info and 'playlist_index' in info:
+               playlist_count = info['playlist_count']
+               playlist_index = info['playlist_index']
+               
+               # Calculate inverted index: newest = highest number
+               inverted_index = playlist_count - playlist_index + 1
+               
+               # Override playlist_index
+               info['playlist_index'] = inverted_index
+           
+           return [], info
 
 def _build_ytdl_params(url: str, scdl_args: SCDLArgs) -> tuple[str, dict, list]:
     # return download url, ytdl params, and postprocessors
@@ -448,6 +468,9 @@ def _build_ytdl_params(url: str, scdl_args: SCDLArgs) -> tuple[str, dict, list]:
 
     if scdl_args.get("hide_progress"):
         params["--no-progress"] = True
+
+    if scdl_args.get("reverse"):
+        postprocessors.append((InvertTrackNumberPP(), "pre_process"))
 
     if scdl_args.get("max_size"):
         params["--max-filesize"] = scdl_args.get("max_size")
